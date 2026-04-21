@@ -140,7 +140,8 @@ class JanggiGUI:
 
     def _load_font(self, font_names: List[str], size: int, bold: bool = False) -> pygame.font.Font:
         """폰트 로드 유틸리티 (웹 환경을 위해 로컬 TTF 우선 사용)"""
-        font_file = "NanumMyeongjo.ttf"
+        # 한자 지원이 더 좋은 나눔고딕 사용
+        font_file = "NanumGothic.ttf"
         try:
             if os.path.exists(font_file):
                 return pygame.font.Font(font_file, size)
