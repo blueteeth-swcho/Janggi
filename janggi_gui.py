@@ -139,20 +139,21 @@ class JanggiGUI:
 
 
     def _load_font(self, font_names: List[str], size: int, bold: bool = False) -> pygame.font.Font:
-        """폰트 로드 유틸리티"""
+        """폰트 로드 유틸리티 (웹 환경을 위해 로컬 TTF 우선 사용)"""
+        font_file = "NanumMyeongjo.ttf"
+        try:
+            if os.path.exists(font_file):
+                return pygame.font.Font(font_file, size)
+        except Exception as e:
+            print(f"Failed to load local font: {e}")
+
+        # Fallback to system fonts
         available_fonts = pygame.font.get_fonts()
-        
         for name in font_names:
-            # 시스템 폰트 이름은 보통 소문자
             if name.lower() in available_fonts:
-                print(f"Loaded font: {name}")
                 return pygame.font.SysFont(name, size, bold=bold)
         
-        # fallback
-        print("Using default font")
-        font = pygame.font.Font(None, size)
-        font.set_bold(bold)
-        return font
+        return pygame.font.Font(None, size)
     
     def board_to_screen(self, board_x: int, board_y: int) -> Tuple[int, int]:
         """보드 좌표를 화면 좌표로 변환"""
