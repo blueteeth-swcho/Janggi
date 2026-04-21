@@ -25,6 +25,7 @@ from ai_player import AIPlayer
 import json
 import datetime
 import subprocess
+import asyncio
 
 
 class JanggiGame:
@@ -196,7 +197,7 @@ class JanggiGame:
         self.gui.review_board = JanggiBoard.deserialize(temp_data)
 
     
-    def handle_ai_turn(self):
+    async def handle_ai_turn(self):
         """AI 턴 처리"""
         if self.board.current_player == self.ai.player and not self.board.game_over:
             if not self.ai_thinking:
@@ -213,7 +214,7 @@ class JanggiGame:
                 else:
                     self.ai_thinking = False
     
-    def update(self, dt: float):
+    async def update(self, dt: float):
         """게임 업데이트"""
         # 애니메이션 업데이트
         animation_active = self.gui.update_animation(dt)
@@ -226,7 +227,7 @@ class JanggiGame:
         
         # AI 턴 처리 (애니메이션이 없을 때만, 게임이 종료되지 않았을 때만, 복기 모드가 아닐 때만)
         if not animation_active and not self.ai_thinking and not self.board.game_over and not self.gui.review_mode:
-            self.handle_ai_turn()
+            await self.handle_ai_turn()
 
         # 정식 종료 시 기록 (복기 모드 아닐 때만)
         if not self.gui.review_mode and self.board.game_over and not self.game_recorded:
@@ -301,7 +302,7 @@ class JanggiGame:
             # 이동이 완료되면 AI 턴으로 전환
             pass
     
-    def run(self):
+    async def run(self):
         """게임 실행"""
         running = True
         clock = pygame.time.Clock()
@@ -310,7 +311,7 @@ class JanggiGame:
             dt = clock.tick(60) / 1000.0
             
             # 게임 업데이트
-            self.update(dt)
+            await self.update(dt)
             
             # 이벤트 처리
             for event in pygame.event.get():
@@ -337,18 +338,20 @@ class JanggiGame:
             
             # 화면 그리기
             self.gui.draw()
+            
+            # 웹 브라우저 이벤트 루프를 위해 양보
+            await asyncio.sleep(0)
         
         # 게임 도중 종료 시 패배 처리
-        # 한나라(사용자)가 한 수도 두지 않고 종료하는 경우는 카운트하지 않음
-        # move_history[0]은 AI(초)의 첫 수, [1]은 한나라의 첫 수
         if not self.board.game_over and not self.game_recorded and len(self.board.move_history) > 1:
             self.record_game_result(False)
 
         pygame.quit()
-        sys.exit()
 
+async def main():
+    game = JanggiGame()
+    await game.run()
 
 if __name__ == "__main__":
-    game = JanggiGame()
-    game.run()
+    asyncio.run(main())
 

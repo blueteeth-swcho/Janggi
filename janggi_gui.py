@@ -580,8 +580,15 @@ class JanggiGUI:
                 return True
         return False
     
+    def _is_macos(self):
+        """macOS 환경인지 확인"""
+        import platform
+        return platform.system() == "Darwin"
+
     def _play_check_sound(self):
         """장군 소리 재생 (macOS 'say' 명령 사용)"""
+        if not self._is_macos():
+            return
         try:
             # subprocess.Popen을 사용하여 비동기적으로 실행 (UI 멈춤 방지)
             subprocess.Popen(['say', '장군'])
@@ -590,6 +597,8 @@ class JanggiGUI:
             
     def _play_cha_sound(self):
         """한나라 차 위기 소리 재생 ("차")"""
+        if not self._is_macos():
+            return
         try:
             # 한나라 차가 죽을 위기일 때 "차"라고 음성 출력
             subprocess.Popen(['say', '차'])
