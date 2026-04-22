@@ -139,21 +139,57 @@ class JanggiGUI:
 
 
     def _load_font(self, font_names: List[str], size: int, bold: bool = False) -> pygame.font.Font:
-        """폰트 로드 유틸리티 (웹 환경을 위해 로컬 TTF 우선 사용)"""
-        # 한자 지원이 더 좋은 나눔고딕 사용
-        font_file = "NanumGothic.ttf"
-        try:
-            if os.path.exists(font_file):
-                return pygame.font.Font(font_file, size)
-        except Exception as e:
-            print(f"Failed to load local font: {e}")
+        """폰트 로드 유틸리티 (웹 환경 및 한자 지원 최적화)"""
+        # 1. 로컬 TTF 파일 시도 (절대 경로 및 상대 경로 모두 확인)
+        base_path = os.path.dirname(__file__)
+        font_files = [
+            os.path.join(base_path, "JanggiFont.ttf"),
+            "JanggiFont.ttf",
+            os.path.join(base_path, "NanumGothic.ttf"),
+            "NanumGothic.ttf",
+            os.path.join(base_path, "NanumMyeongjo.ttf"),
+            "NanumMyeongjo.ttf"
+        ]
+        
+        for f in font_files:
+            try:
+                if os.path.exists(f):
+                    font = pygame.font.Font(f, size)
+                    # 한자 하나를 테스트로 렌더링해서 제대로 로드되는지 확인
+                    test_surf = font.render("漢", True, (0,0,0))
+                    if test_surf.get_width() > 5:
+                        return font
+            except Exception as e:
+                print(f"Failed to load font {f}: {e}")
 
-        # Fallback to system fonts
+        # 2. 시스템 폰트 시도 (한자 지원이 좋은 순서대로)
+        # 웹(pygbag) 환경에서는 'sans-serif' 등이 브라우저 기본 폰트로 매핑될 수 있음
+        system_font_priorities = [
+            'applemyungjo', 'applesdgothicneo', 'notosanscjk', 
+            'hiraginosansgb', 'stsong', 'nanummyeongjo', 
+            'gungsuh', 'batang', 'malgungothic', 'arial'
+        ]
+        
         available_fonts = pygame.font.get_fonts()
+        for name in system_font_priorities:
+            if name.lower() in available_fonts:
+                try:
+                    font = pygame.font.SysFont(name, size, bold=bold)
+                    test_surf = font.render("漢", True, (0,0,0))
+                    if test_surf.get_width() > 5:
+                        return font
+                except:
+                    continue
+
+        # 3. 요청된 font_names 시도
         for name in font_names:
             if name.lower() in available_fonts:
-                return pygame.font.SysFont(name, size, bold=bold)
+                try:
+                    return pygame.font.SysFont(name, size, bold=bold)
+                except:
+                    continue
         
+        # 마지막 수단
         return pygame.font.Font(None, size)
     
     def board_to_screen(self, board_x: int, board_y: int) -> Tuple[int, int]:
