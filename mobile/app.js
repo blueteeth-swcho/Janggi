@@ -10,11 +10,170 @@
   var VB_W = 950, VB_H = 1050, PAD = 75, CELL = 100;
   var STORE_KEY = 'janggi.mobile.v1';
 
+  /* 난이도 — Fairy-Stockfish 는 Skill Level(0~20)·탐색 깊이·시간으로,
+     폴백(내장 엔진)은 자체 탐색 깊이·시간으로 조절한다. */
   var LEVELS = {
-    easy: { key: 'easy', label: '초급', sub: '2수 앞', movetime: 250, maxDepth: 2, minDepth: 2 },
-    medium: { key: 'medium', label: '중급', sub: '4수 앞', movetime: 1000, maxDepth: 4, minDepth: 3 },
-    hard: { key: 'hard', label: '고수', sub: '6~8수', movetime: 2200, maxDepth: 8, minDepth: 4 }
+    beginner: {
+      key: 'beginner', label: '입문', sub: '≈15급',
+      skill: 0, depth: 5, movetime: 150,
+      js: { movetime: 200, maxDepth: 2, minDepth: 2 }
+    },
+    easy: {
+      key: 'easy', label: '초급', sub: '≈10급',
+      skill: 4, depth: 7, movetime: 300,
+      js: { movetime: 450, maxDepth: 3, minDepth: 2 }
+    },
+    medium: {
+      key: 'medium', label: '중급', sub: '≈5급',
+      skill: 9, depth: 10, movetime: 600,
+      js: { movetime: 1000, maxDepth: 4, minDepth: 3 }
+    },
+    hard: {
+      key: 'hard', label: '고수', sub: '≈1급',
+      skill: 15, depth: 14, movetime: 1100,
+      js: { movetime: 2200, maxDepth: 8, minDepth: 4 }
+    },
+    master: {
+      key: 'master', label: '최고수', sub: '단급',
+      skill: 20, depth: 24, movetime: 1800,
+      js: { movetime: 3200, maxDepth: 9, minDepth: 5 }
+    }
   };
+
+  /* ─────────────── 좌표 변환 (앱 보드 ↔ UCI/FEN) ───────────────
+     앱: idx = y*9 + x, y=0 위(한 진영) ~ y=9 아래(초 진영)
+     FEN: 1행이 위(한), 10행이 아래(초) — y = 10 - rank, x = file - 'a' */
+
+  var FEN_CHAR = { 1: 'K', 2: 'A', 3: 'B', 4: 'N', 5: 'R', 6: 'C', 7: 'P' };
+
+  function fenOf(b, turn) {
+    var rows = [];
+    for (var y = 0; y < 10; y++) {
+      var s = '', empty = 0;
+      for (var x = 0; x < 9; x++) {
+        var p = b[y * 9 + x];
+        if (p === 0) { empty++; continue; }
+        if (empty) { s += empty; empty = 0; }
+        var ch = FEN_CHAR[Math.abs(p)];
+        s += p > 0 ? ch : ch.toLowerCase();
+      }
+      if (empty) s += empty;
+      rows.push(s);
+    }
+    return rows.join('/') + ' ' + (turn === J.CHO ? 'w' : 'b') + ' - - 0 1';
+  }
+
+  var UCI_RE = /^([a-i])(10|[1-9])([a-i])(10|[1-9])$/;
+
+  function uciToMove(str) {
+    var m = UCI_RE.exec(String(str || ''));
+    if (!m) return -1;
+    var x1 = m[1].charCodeAt(0) - 97, y1 = 10 - parseInt(m[2], 10);
+    var x2 = m[3].charCodeAt(0) - 97, y2 = 10 - parseInt(m[4], 10);
+    if (y1 < 0 || y1 > 9 || y2 < 0 || y2 > 9) return -1;
+    return (y1 * 9 + x1) * 100 + (y2 * 9 + x2);
+  }
+
+  /* ─────────────── AI 엔진 (Fairy-Stockfish WASM + 폴백) ─────────────── */
+
+  var Fairy = (function () {
+    var worker = null;
+    var status = 'idle';          // idle | loading | ready | failed
+    var name = '';
+    var seq = 0;
+    var pending = {};
+    var waiters = [];
+
+    function boot() {
+      if (status === 'loading' || status === 'ready') return;
+      status = 'loading';
+      try {
+        worker = new Worker('engine-fairy.js');
+      } catch (e) {
+        status = 'failed';
+        drain();
+        return;
+      }
+      worker.onmessage = function (e) { onMessage(e.data || {}); };
+      worker.onerror = function (e) { fail(e && e.message ? e.message : 'worker error'); };
+    }
+
+    function fail(reason) {
+      if (status === 'failed') return;
+      status = 'failed';
+      try { console.warn('Fairy-Stockfish 사용 불가:', reason); } catch (e) {}
+      drain();
+    }
+
+    function onMessage(d) {
+      if (d.cmd === 'ready') {
+        name = d.engine || 'Fairy-Stockfish';
+        status = 'ready';
+        drain();
+        return;
+      }
+      if (d.cmd === 'init-error') { fail(d.message); return; }
+      if (d.cmd === 'result' || d.cmd === 'error') {
+        var cb = pending[d.id];
+        if (cb) { delete pending[d.id]; cb(d.cmd === 'result' ? d : null); }
+      }
+    }
+
+    function drain() {
+      var list = waiters;
+      waiters = [];
+      for (var i = 0; i < list.length; i++) {
+        clearTimeout(list[i].timer);
+        if (status === 'ready') list[i].start();
+        else list[i].resolve(null);
+      }
+      if (!state.over) renderStatus();
+    }
+
+    function start(req, resolve) {
+      var id = ++seq;
+      pending[id] = resolve;
+      worker.postMessage({
+        cmd: 'go', id: id, fen: req.fen,
+        skill: req.skill, depth: req.depth, movetime: req.movetime
+      });
+      setTimeout(function () {
+        if (!pending[id]) return;
+        var cb = pending[id];
+        delete pending[id];
+        cb(null);
+      }, (req.movetime || 800) + 15000);
+    }
+
+    function think(req) {
+      return new Promise(function (resolve) {
+        if (status === 'ready') { start(req, resolve); return; }
+        if (status === 'failed') { resolve(null); return; }
+        if (status === 'idle') boot();
+        var w = { resolve: resolve, timer: 0 };
+        w.start = function () { start(req, resolve); };
+        w.timer = setTimeout(function () {
+          var i = waiters.indexOf(w);
+          if (i >= 0) waiters.splice(i, 1);
+          resolve(null);
+        }, 20000);
+        waiters.push(w);
+      });
+    }
+
+    return {
+      boot: boot,
+      think: think,
+      newGame: function () { if (worker && status === 'ready') worker.postMessage({ cmd: 'newgame' }); },
+      status: function () { return status; },
+      ready: function () { return status === 'ready'; },
+      label: function () {
+        if (status === 'ready') return 'Fairy-Stockfish (WASM)';
+        if (status === 'loading') return '엔진 준비 중…';
+        return '내장 엔진 (폴백)';
+      }
+    };
+  })();
 
   var FORM_INFO = [
     ['masangmasang', '마상마상', '왼귀마'],
@@ -41,7 +200,9 @@
     reqId: 0,
     worker: null,
     flipped: false,
-    over: false
+    over: false,
+    lastEngine: null,
+    lastDepth: 0
   };
 
   /* ─────────────── 효과음 ─────────────── */
@@ -354,6 +515,7 @@
 
     state.game = new J.Game();
     state.game.setup(state.choForm, state.hanForm, state.firstSide);
+    Fairy.newGame();
     state.selected = null;
     state.legal = [];
     state.thinking = false;
@@ -378,13 +540,6 @@
 
     var id = ++state.reqId;
     var lvl = LEVELS[state.level] || LEVELS.medium;
-    var opts = {
-      movetime: lvl.movetime,
-      maxDepth: lvl.maxDepth,
-      minDepth: lvl.minDepth,
-      dumSide: -state.firstSide
-    };
-    var payload = { cmd: 'go', id: id, board: Array.from(g.b), side: g.turn, opts: opts };
     var t0 = Date.now();
 
     var apply = function (res) {
@@ -396,15 +551,58 @@
       }, wait);
     };
 
+    var fen = fenOf(g.b, g.turn);
+
+    Fairy.think({ fen: fen, skill: lvl.skill, depth: lvl.depth, movetime: lvl.movetime })
+      .then(function (res) {
+        if (id !== state.reqId) return;
+        var m = res ? pickMove(res) : null;
+        if (m !== null) {
+          state.lastEngine = 'fairy';
+          state.lastDepth = res.depth || 0;
+          apply({ move: m });
+          return;
+        }
+        // WASM 엔진이 없거나 합법수를 못 내면 내장 엔진으로
+        fallbackThink(id, apply);
+      })
+      .catch(function () { fallbackThink(id, apply); });
+  }
+
+  /* 엔진 후보 수 중 우리 규칙으로도 합법인 수를 고른다(교차 검증) */
+  function pickMove(res) {
+    var g = state.game;
+    var cands = [];
+    if (res.bestmove) cands.push(res.bestmove);
+    (res.moves || []).forEach(function (s) { if (cands.indexOf(s) < 0) cands.push(s); });
+
+    var passSeen = false;
+    for (var i = 0; i < cands.length; i++) {
+      var m = uciToMove(cands[i]);
+      if (m < 0) continue;
+      var from = (m / 100) | 0, to = m % 100;
+      if (from === to) { passSeen = true; continue; }
+      if (g.isLegal(m)) return m;
+    }
+    // 실제 수가 없고 엔진도 쉼을 제시했을 때만 한수 쉼
+    if (passSeen && !g.inCheck(g.turn)) return -1;
+    return null;
+  }
+
+  function fallbackThink(id, apply) {
+    var g = state.game;
+    state.lastEngine = 'js';
+    var lvl = (LEVELS[state.level] || LEVELS.medium).js;
+    var opts = { movetime: lvl.movetime, maxDepth: lvl.maxDepth, minDepth: lvl.minDepth, dumSide: -state.firstSide };
+    var payload = { cmd: 'go', id: id, board: Array.from(g.b), side: g.turn, opts: opts };
+
     if (state.worker) {
-      var pending = { id: id, apply: apply };
-      state.pending = pending;
+      state.pending = { id: id, apply: apply };
       state.worker.postMessage(payload);
     } else {
       setTimeout(function () {
         try {
-          var res = window.JanggiEngine.think(payload.board, payload.side, opts);
-          apply(res);
+          apply(window.JanggiEngine.think(payload.board, payload.side, opts));
         } catch (e) {
           console.error('AI 오류', e);
           apply(null);
@@ -417,34 +615,39 @@
     var g = state.game;
     state.thinking = false;
 
-    if (!res || !res.move) {
-      // 둘 수 있는 수가 없거나 엔진 실패 — 한수 쉼으로 넘긴다
-      if (!g.over) {
-        var rec = g.pass();
-        if (rec) {
-          render(rec);
-          afterMove(rec);
-          return;
-        }
-        finishGame();
-      } else {
-        finishGame();
+    if (g.over) { render(); return; }
+
+    // 둘 수 있는 수가 없으면 외통수/막힘으로 정리
+    if (g.legalMoves(g.turn).length === 0) {
+      g._updateStatus();
+      finishGame();
+      return;
+    }
+
+    var move = res ? res.move : 0;
+    if (!res || move === -1 || move === 0) {
+      // 엔진이 수를 못 냈다 — 한수 쉼으로 넘긴다
+      var rec = g.pass();
+      if (rec) {
+        render(rec);
+        afterMove(rec);
+        return;
       }
       render();
       return;
     }
 
-    var rec = g.play(res.move);
-    if (!rec) {
+    var played = g.play(move);
+    if (!played) {
       // 엔진이 둘 수 없는 수를 돌려준 경우
       state.thinking = false;
       finishGame();
       render();
       return;
     }
-    if (rec.cap) Sound.capture(); else Sound.move();
-    render(rec);
-    afterMove(rec);
+    if (played.cap) Sound.capture(); else Sound.move();
+    render(played);
+    afterMove(played);
   }
 
   function afterMove(rec) {
@@ -622,7 +825,7 @@
       segBtn('me', '내가 먼저', '선수', firstSide === userSide, 'first') +
       segBtn('ai', 'AI가 먼저', '후수', firstSide !== userSide, 'first') +
       '</div></div>' +
-      '<div class="field"><label>난이도</label><div class="seg" data-group="level">' +
+      '<div class="field"><label>난이도</label><div class="seg level" data-group="level">' +
       Object.keys(LEVELS).map(function (k) {
         return segBtn(k, LEVELS[k].label, LEVELS[k].sub, level === k, 'level');
       }).join('') +
@@ -688,10 +891,11 @@
           tb.innerHTML = renderLog();
         } else {
           tb.innerHTML =
-            '<div class="field"><label>난이도 (다음 수부터 적용)</label><div class="seg" data-group="level">' +
+            '<div class="field"><label>난이도 (다음 수부터 적용)</label><div class="seg level" data-group="level">' +
             Object.keys(LEVELS).map(function (k) {
               return segBtn(k, LEVELS[k].label, LEVELS[k].sub, state.level === k, 'level');
             }).join('') + '</div></div>' +
+            '<div class="rowline"><span>AI 엔진</span><span style="opacity:.6">' + Fairy.label() + '</span></div>' +
             '<div class="rowline"><span>효과음</span><button class="switch ' + (state.sound ? 'on' : '') + '" id="swSound"></button></div>' +
             '<div class="rowline"><span>내 진영</span><span style="opacity:.6">' + sideLabel(state.userSide) + ' · ' + (state.userSide === J.CHO ? '아래' : '위') + '</span></div>' +
             '<div class="rowline"><span>포진</span><span style="opacity:.6">' + state.choForm + ' / ' + state.hanForm + '</span></div>' +
@@ -874,6 +1078,7 @@
     bindUI();
     Sound.setMuted(!state.sound);
     updateMuteBtn();
+    Fairy.boot();
 
     var restored = load();
     if (!restored) {
@@ -903,6 +1108,10 @@
     state: state,
     game: function () { return state.game; },
     board: function () { return Array.from(state.game.b); },
+    fen: function () { return fenOf(state.game.b, state.game.turn); },
+    fenOf: fenOf,
+    uciToMove: uciToMove,
+    engine: Fairy,
     start: startGame,
     tap: tapSquare,
     play: playUserMove,
