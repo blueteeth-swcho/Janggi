@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="wood" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#3b2513"/>
+      <stop offset="0.55" stop-color="#291a0d"/>
+      <stop offset="1" stop-color="#150d06"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#fffdf4"/>
+      <stop offset="0.42" stop-color="#f7e9cd"/>
+      <stop offset="0.78" stop-color="#e8cfa6"/>
+      <stop offset="1" stop-color="#d6b483"/>
+    </linearGradient>
+    <linearGradient id="rimHan" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#e2735f"/>
+      <stop offset="0.5" stop-color="#b4322a"/>
+      <stop offset="1" stop-color="#6f1712"/>
+    </linearGradient>
+    <linearGradient id="rimCho" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#37b189"/>
+      <stop offset="0.5" stop-color="#17795a"/>
+      <stop offset="1" stop-color="#0a4432"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="228" fill="url(#wood)"/>
+  <rect x="22" y="22" width="980" height="980" rx="208" fill="none" stroke="#d9b26a" stroke-opacity="0.28" stroke-width="4"/>
+
+  <!-- 한 · 漢 (뒤) -->
+  <g transform="translate(608 396)">
+    <polygon points="-236,-165 -165,-236 165,-236 236,-165 236,165 165,236 -165,236 -236,165"
+             fill="#080502" opacity="0.55" transform="translate(0 20)"/>
+    <polygon points="-236,-165 -165,-236 165,-236 236,-165 236,165 165,236 -165,236 -236,165"
+             fill="url(#rimHan)"/>
+    <polygon points="-208,-145 -145,-208 145,-208 208,-145 208,145 145,208 -145,208 -208,145"
+             fill="url(#face)"/>
+    <text x="0" y="8" text-anchor="middle" dominant-baseline="central"
+          font-family="'Noto Serif CJK KR','Noto Serif KR','AppleMyungjo',serif" font-weight="700"
+          font-size="264" fill="#9e2b23" opacity="0.95">漢</text>
+  </g>
+
+  <!-- 초 · 楚 (앞) -->
+  <g transform="translate(432 640)">
+    <polygon points="-262,-183 -183,-262 183,-262 262,-183 262,183 183,262 -183,262 -262,183"
+             fill="#080502" opacity="0.6" transform="translate(0 22)"/>
+    <polygon points="-262,-183 -183,-262 183,-262 262,-183 262,183 183,262 -183,262 -262,183"
+             fill="url(#rimCho)"/>
+    <polygon points="-232,-162 -162,-232 162,-232 232,-162 232,162 162,232 -162,232 -232,162"
+             fill="url(#face)"/>
+    <text x="0" y="8" text-anchor="middle" dominant-baseline="central"
+          font-family="'Noto Serif CJK KR','Noto Serif KR','AppleMyungjo',serif" font-weight="700"
+          font-size="296" fill="#10604a" opacity="0.95">楚</text>
+  </g>
+</svg>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>장기 · 楚漢</title>
+<meta name="description" content="전통 나무 장기판과 고기력 AI로 두는 한국 장기. 폰에 맞춘 모바일 장기.">
+<meta name="theme-color" content="#2a1b10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="장기">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="app" class="app">
+
+  <header class="hud hud-top">
+    <div class="hud-side">
+      <span class="seal" id="sealTop">漢</span>
+      <span class="hud-name" id="nameTop">한</span>
+      <span class="hud-score" id="scoreTop">72.0</span>
+    </div>
+    <div class="hud-caps" id="capsTop"></div>
+    <div class="hud-flag" id="flagTop"></div>
+  </header>
+
+  <main class="stage">
+    <div class="board" id="board">
+      <div class="board-wood"></div>
+      <svg class="board-grid" id="grid" viewBox="0 0 950 1050" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+      <div class="layer" id="marks"></div>
+      <div class="layer pieces" id="pieces"></div>
+      <div class="banner" id="banner" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <div class="statusbar">
+    <span class="status-main" id="statusText">초 차례</span>
+    <span class="status-sub" id="statusSub"></span>
+    <button class="mute" id="btnSound" aria-label="효과음 켜기/끄기">♪</button>
+  </div>
+
+  <footer class="hud hud-bottom">
+    <div class="hud-side">
+      <span class="seal" id="sealBottom">楚</span>
+      <span class="hud-name" id="nameBottom">초</span>
+      <span class="hud-score" id="scoreBottom">72.0</span>
+    </div>
+    <div class="hud-caps" id="capsBottom"></div>
+    <div class="hud-flag" id="flagBottom"></div>
+  </footer>
+
+  <nav class="controls">
+    <button class="ctrl" id="btnNew"><span class="ico">◈</span><span>새 대국</span></button>
+    <button class="ctrl" id="btnUndo"><span class="ico">↺</span><span>무르기</span></button>
+    <button class="ctrl" id="btnPass"><span class="ico">休</span><span>한수 쉼</span></button>
+    <button class="ctrl" id="btnMenu"><span class="ico">☰</span><span>설정·기보</span></button>
+  </nav>
+
+</div>
+
+<div class="backdrop" id="backdrop" hidden>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-head">
+      <h2 id="sheetTitle">새 대국</h2>
+      <button class="sheet-close" id="sheetClose" aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+</div>
+
+<script src="janggi-rules.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
