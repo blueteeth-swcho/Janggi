@@ -36,9 +36,16 @@
       <svg class="board-grid" id="grid" viewBox="0 0 950 1050" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
       <div class="layer" id="marks"></div>
       <div class="layer pieces" id="pieces"></div>
+      <svg class="board-hint" id="hintLayer" viewBox="0 0 950 1050" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
       <div class="banner" id="banner" aria-live="polite"></div>
     </div>
   </main>
+
+  <div class="hintbar" id="hintBar" hidden>
+    <span class="hint-tag" id="hintTag">💡 훈수</span>
+    <div class="hint-text" id="hintText"></div>
+    <button class="hint-close" id="hintClose" aria-label="훈수 끄기">✕</button>
+  </div>
 
   <div class="statusbar">
     <span class="status-main" id="statusText">초 차례</span>
@@ -59,6 +66,7 @@
   <nav class="controls">
     <button class="ctrl" id="btnNew"><span class="ico">◈</span><span>새 대국</span></button>
     <button class="ctrl" id="btnUndo"><span class="ico">↺</span><span>무르기</span></button>
+    <button class="ctrl" id="btnHint" aria-pressed="false"><span class="ico">💡</span><span>훈수</span></button>
     <button class="ctrl" id="btnPass"><span class="ico">休</span><span>한수 쉼</span></button>
     <button class="ctrl" id="btnMenu"><span class="ico">☰</span><span>설정·기보</span></button>
   </nav>
@@ -77,6 +85,7 @@
 
 <script src="coi-serviceworker.js"></script>
 <script src="janggi-rules.js"></script>
+<script src="engine.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

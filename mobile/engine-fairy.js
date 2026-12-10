@@ -163,6 +163,8 @@
       id: a.id,
       bestmove: bm,
       moves: moves,
+      /* 1순위 라인의 PV(주요 변화) — 훈수 5수 표시에 쓴다 */
+      pv: (top.pv || []).slice(0, 12),
       depth: top.depth || 0,
       score: top.score,
       time: Date.now() - a.startedAt

@@ -175,6 +175,305 @@
     };
   })();
 
+  /* ─────────────── 훈수 (최선 5수) ─────────────── */
+
+  var HINT_PLIES = 5;
+
+  var hint = {
+    on: false,
+    busy: false,
+    line: [],
+    reqId: 0,
+    depth: 0,
+    engine: '',
+    turn: 0
+  };
+
+  function fmt(v) { return Math.round(v * 10) / 10; }
+
+  /* 요약 칩용 짧은 좌표 표기: (1,7)→(1,6) → 1,7→1,6 */
+  function hintCoord(m) {
+    return (J.xOf((m / 100) | 0) + 1) + ',' + (J.yOf((m / 100) | 0) + 1) + '→' +
+      (J.xOf(m % 100) + 1) + ',' + (J.yOf(m % 100) + 1);
+  }
+
+  /* 판 좌표(좌상단 원점)로 변환 — 판이 뒤집혀 있으면 180도 회전 */
+  function hintPoint(sq) {
+    var x = PAD + (sq % 9) * CELL;
+    var y = PAD + ((sq / 9) | 0) * CELL;
+    if (state.flipped) { x = VB_W - x; y = VB_H - y; }
+    return { x: x, y: y };
+  }
+
+  function clearHint() {
+    hint.on = false;
+    hint.busy = false;
+    hint.line = [];
+    hint.reqId++;
+    state.hintPending = null;
+    var svg = $('hintLayer');
+    if (svg && svg.innerHTML) svg.innerHTML = '';
+    var bar = $('hintBar');
+    if (bar) bar.hidden = true;
+    var txt = $('hintText');
+    if (txt) txt.innerHTML = '';
+    updateHintBtn();
+  }
+
+  function updateHintBtn() {
+    var b = $('btnHint');
+    if (!b) return;
+    var g = state.game;
+    var can = !g.over && !state.thinking && g.turn === state.userSide;
+    /* 훈수가 켜져 있으면 다시 눌러 끌 수 있도록 항상 활성 */
+    b.disabled = !hint.on && !can;
+    b.classList.toggle('on', hint.on);
+    b.classList.toggle('busy', hint.busy);
+    b.setAttribute('aria-pressed', hint.on ? 'true' : 'false');
+  }
+
+  /* 엔진이 준 수열을 우리 규칙으로 하나씩 검증해 5수 라인을 만든다 */
+  function buildHintLine(g, moves) {
+    var b = new Int8Array(g.b.length);
+    b.set(g.b);
+    var side = g.turn;
+    var out = [];
+    for (var i = 0; i < moves.length && out.length < HINT_PLIES; i++) {
+      var m = moves[i];
+      if (!m || m < 0) break;
+      var from = (m / 100) | 0, to = m % 100;
+      if (from === to) break;                       // 한수 쉼 — 수순 끝
+      var p = b[from];
+      if (!p || J.signOf(p) !== side) break;
+      var cap = J.doMove(b, m);
+      if (J.inCheck(b, side) || J.typeOf(cap) === J.KING) { J.undoMoveRaw(b, m, cap); break; }
+      out.push({
+        m: m, from: from, to: to, side: side, cap: cap,
+        glyph: J.GLYPH[side + ':' + J.typeOf(b[to])]
+      });
+      side = -side;
+    }
+    return out;
+  }
+
+  function renderHint() {
+    var svg = $('hintLayer');
+    if (!svg) return;
+    if (!hint.on || !hint.line.length) {
+      if (svg.innerHTML) svg.innerHTML = '';
+      return;
+    }
+
+    var out = [];
+    for (var i = 0; i < hint.line.length; i++) {
+      var e = hint.line[i];
+      var mine = e.side === state.userSide;
+      var p1 = hintPoint(e.from), p2 = hintPoint(e.to);
+      var color = mine ? '#17a878' : '#ef8f2c';
+      var w = i === 0 ? 10.5 : (i === 2 ? 8 : 6.6);
+      var op = i === 0 ? 1 : (i === 4 ? 0.82 : 0.92);
+      var dash = mine ? '' : ' stroke-dasharray="18 12"';
+
+      var dx = p2.x - p1.x, dy = p2.y - p1.y;
+      var len = Math.sqrt(dx * dx + dy * dy);
+      if (len < 1) continue;
+      var ux = dx / len, uy = dy / len;
+      var nx = -uy, ny = ux;                        // 진행 방향의 법선
+      var sx, sy, ex, ey, cx, cy;
+      var short = len < 170;
+
+      if (short) {
+        /* 한 칸짜리 짧은 수는 기물 사이로 화살이 보이지 않는다.
+           기물 위로 크게 휘어 넘기되, 판 밖으로 나가지 않는 쪽(가능하면 위쪽)을 고른다. */
+        var midX = (p1.x + p2.x) / 2, midY = (p1.y + p2.y) / 2;
+        var pick = null, best = -1e9;
+        for (var sd = 0; sd < 2; sd++) {
+          var vx = sd ? -nx : nx, vy = sd ? -ny : ny;
+          var qx = midX + vx * 70, qy = midY + vy * 70;
+          var room = Math.min(qx - 30, 920 - qx, qy - 30, 1020 - qy);
+          var score = room + (vy < 0 ? 16 : 0);
+          if (score > best) { best = score; pick = { x: vx, y: vy }; }
+        }
+        nx = pick.x; ny = pick.y;
+        sx = p1.x + nx * 40; sy = p1.y + ny * 40;
+        ex = p2.x + nx * 26; ey = p2.y + ny * 26;
+        cx = midX + nx * 108; cy = midY + ny * 108;
+      } else {
+        sx = p1.x + ux * 30; sy = p1.y + uy * 30;
+        ex = p2.x - ux * 44; ey = p2.y - uy * 44;
+        cx = (sx + ex) / 2; cy = (sy + ey) / 2;     // 곧은 화살
+      }
+
+      var shaft = Math.sqrt((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy));
+      if (shaft < 10) continue;
+      var head = Math.max(13, Math.min(24, shaft * 0.42));
+      var hw = head * 0.55;
+      var tx = ex - cx, ty = ey - cy;
+      var tl = Math.sqrt(tx * tx + ty * ty) || 1;
+      tx /= tl; ty /= tl;
+      if (short) { tx = -nx; ty = -ny; }            // 짧은 수는 목적 칸을 향해 꽂히게
+      var hx = ex - tx * head, hy = ey - ty * head;
+      var d = 'M' + fmt(sx) + ' ' + fmt(sy) + ' Q' + fmt(cx) + ' ' + fmt(cy) + ' ' + fmt(hx) + ' ' + fmt(hy);
+
+      out.push('<path class="h-ar" d="' + d + '" fill="none" stroke="rgba(28,16,6,.34)" stroke-width="' +
+        (w + 5) + '" stroke-linecap="round" opacity="' + fmt(op * 0.5) + '"' + dash + '/>');
+      out.push('<path class="h-ar" d="' + d + '" fill="none" stroke="' + color + '" stroke-width="' + w +
+        '" stroke-linecap="round" opacity="' + op + '"' + dash + '/>');
+      out.push('<polygon class="h-ar" points="' +
+        fmt(ex) + ',' + fmt(ey) + ' ' +
+        fmt(hx + ty * hw) + ',' + fmt(hy - tx * hw) + ' ' +
+        fmt(hx - ty * hw) + ',' + fmt(hy + tx * hw) +
+        '" fill="' + color + '" opacity="' + op + '"/>');
+
+      /* 번호 배지 ①②③④⑤ — 화살이 휘는 쪽 반대편, 수의 출발점 옆에 붙인다 */
+      var r = i === 0 ? 19 : 16.5;
+      var bx = p1.x + ux * 30 - nx * 30;
+      var by = p1.y + uy * 30 - ny * 30;
+      bx = Math.max(26, Math.min(VB_W - 26, bx));
+      by = Math.max(26, Math.min(VB_H - 26, by));
+      out.push('<g class="h-badge">' +
+        '<circle cx="' + fmt(bx) + '" cy="' + fmt(by) + '" r="' + r + '" fill="' + (mine ? '#0e6d4f' : '#a85a10') +
+        '" stroke="rgba(255,246,224,.92)" stroke-width="2.4"/>' +
+        '<text x="' + fmt(bx) + '" y="' + fmt(by + 1) + '" text-anchor="middle" dominant-baseline="central"' +
+        ' font-size="' + (i === 0 ? 21 : 18) + '" font-weight="800" fill="#fff9ea"' +
+        ' font-family="-apple-system, system-ui, sans-serif">' + (i + 1) + '</text></g>');
+    }
+    svg.innerHTML = out.join('');
+  }
+
+  function renderHintBar() {
+    var bar = $('hintBar'), txt = $('hintText'), tag = $('hintTag');
+    if (!bar || !txt) return;
+    if (!hint.on) { bar.hidden = true; txt.innerHTML = ''; return; }
+    bar.hidden = false;
+    if (hint.busy) {
+      txt.innerHTML = '<span class="hint-loading">최선의 5수를 계산하는 중</span>';
+      return;
+    }
+    if (!hint.line.length) { bar.hidden = true; return; }
+    var parts = [];
+    for (var i = 0; i < hint.line.length; i++) {
+      var e = hint.line[i];
+      var mine = e.side === state.userSide;
+      parts.push('<span class="hint-mv ' + (mine ? 'my' : 'op') + '"><b>' + (i + 1) + '</b>' +
+        e.glyph + ' ' + hintCoord(e.m) + '</span>');
+    }
+    txt.innerHTML = parts.join('');
+    if (tag) {
+      tag.textContent = '💡 훈수';
+      tag.title = (hint.engine === 'fairy' ? 'Fairy-Stockfish' : '내장 엔진') +
+        (hint.depth ? ' d' + hint.depth : '');
+    }
+  }
+
+  function askJsHint(g, id, done) {
+    var payload = {
+      cmd: 'pv', id: id,
+      board: Array.from(g.b), side: g.turn,
+      opts: { length: HINT_PLIES, movetime: 1200, depth: 4, dumSide: -state.firstSide }
+    };
+    var handle = function (res) {
+      if (id !== hint.reqId || !hint.on) return;
+      var line = res && res.line ? buildHintLine(g, res.line) : null;
+      done(line, { engine: 'js', depth: (res && res.depth) || 0 });
+    };
+    if (state.worker) {
+      var req = { id: id, handle: null };
+      var guard = setTimeout(function () {
+        if (state.hintPending === req) {
+          state.hintPending = null;
+          handle(null);
+        }
+      }, 9000);
+      req.handle = function (res) { clearTimeout(guard); handle(res); };
+      state.hintPending = req;
+      state.worker.postMessage(payload);
+      return;
+    }
+    if (window.JanggiEngine && window.JanggiEngine.pvLine) {
+      setTimeout(function () {
+        if (id !== hint.reqId || !hint.on) return;
+        var res = null;
+        try { res = window.JanggiEngine.pvLine(payload.board, payload.side, payload.opts); }
+        catch (e) { console.warn('훈수 계산 오류', e); }
+        handle(res);
+      }, 30);
+      return;
+    }
+    handle(null);
+  }
+
+  function computeHint() {
+    var g = state.game;
+    var id = ++hint.reqId;
+    hint.on = true;
+    hint.busy = true;
+    hint.line = [];
+    hint.turn = g.turn;
+    hint.depth = 0;
+    hint.engine = '';
+    updateHintBtn();
+    renderHint();
+    renderHintBar();
+    Sound.select();
+
+    var fen = fenOf(g.b, g.turn);
+
+    var settled = false;
+    var guard = 0;
+    var done = function (line, meta) {
+      if (id !== hint.reqId || !hint.on || settled) return;
+      settled = true;
+      clearTimeout(guard);
+      hint.busy = false;
+      if (!line || !line.length) {
+        clearHint();
+        showBanner('훈수를 찾지 못했습니다', 1200);
+        return;
+      }
+      hint.line = line;
+      hint.engine = (meta && meta.engine) || '';
+      hint.depth = (meta && meta.depth) || 0;
+      updateHintBtn();
+      renderHint();
+      renderHintBar();
+    };
+
+    var tryJs = function () {
+      if (id !== hint.reqId || !hint.on || settled) return;
+      askJsHint(g, id, done);
+    };
+
+    /* WASM 엔진이 준비 중이라 늦어지면 4.2초 뒤 내장 엔진 결과로 먼저 보여 준다 */
+    guard = setTimeout(tryJs, 4200);
+
+    /* 난이도와 무관하게 충분히 강하게(전력) — 6~10수급 주요 변화 */
+    Fairy.think({ fen: fen, skill: 20, depth: 14, movetime: 1400 })
+      .then(function (res) {
+        if (id !== hint.reqId || !hint.on || settled) return;
+        if (res && res.pv && res.pv.length) {
+          var moves = [];
+          for (var i = 0; i < res.pv.length; i++) moves.push(uciToMove(res.pv[i]));
+          var line = buildHintLine(g, moves);
+          if (line.length) { done(line, { engine: 'fairy', depth: res.depth || 0 }); return; }
+        }
+        tryJs();
+      })
+      .catch(tryJs);
+  }
+
+  function toggleHint() {
+    if (hint.on) { clearHint(); return; }        // 다시 눌러 끄기
+    var g = state.game;
+    if (g.over) { showBanner('대국이 끝났습니다', 1000); return; }
+    if (state.thinking || g.turn !== state.userSide) {
+      showBanner('AI가 두는 중엔 훈수를 볼 수 없어요', 1200);
+      Sound.invalid();
+      return;
+    }
+    computeHint();
+  }
+
   var FORM_INFO = [
     ['masangmasang', '마상마상', '왼귀마'],
     ['sangmamasang', '상마마상', '오른귀마'],
@@ -202,7 +501,8 @@
     flipped: false,
     over: false,
     lastEngine: null,
-    lastDepth: 0
+    lastDepth: 0,
+    hintPending: null
   };
 
   /* ─────────────── 효과음 ─────────────── */
@@ -481,6 +781,8 @@
     renderMarks();
     renderHud();
     renderStatus();
+    updateHintBtn();
+    renderHint();
     syncPieceSize();
     save();
   }
@@ -524,6 +826,7 @@
     state.flipped = state.userSide === J.HAN;
     $('board').classList.toggle('flip', state.flipped);
     buildGrid();
+    clearHint();
 
     render();
     syncPieceSize();
@@ -614,6 +917,7 @@
   function applyAI(res) {
     var g = state.game;
     state.thinking = false;
+    clearHint();
 
     if (g.over) { render(); return; }
 
@@ -672,6 +976,7 @@
     }
     state.selected = null;
     state.legal = [];
+    clearHint();
     if (rec.cap) Sound.capture(); else Sound.move();
     render(rec);
     afterMove(rec);
@@ -682,6 +987,7 @@
     var g = state.game;
     state.over = true;
     state.thinking = false;
+    clearHint();
     render();
     if (!g.result) return;
     var w = g.result.winner;
@@ -701,6 +1007,7 @@
     var g = state.game;
     state.reqId++;            // 진행 중인 AI 결과 무시
     state.thinking = false;
+    clearHint();
 
     if (!g.history.length) {
       showBanner('무를 수 없음', 900);
@@ -731,6 +1038,7 @@
     }
     state.selected = null;
     state.legal = [];
+    clearHint();
     Sound.move();
     render(rec);
     afterMove(rec);
@@ -1020,9 +1328,11 @@
   function bindUI() {
     $('btnNew').addEventListener('click', openSetup);
     $('btnUndo').addEventListener('click', undoMove);
+    $('btnHint').addEventListener('click', toggleHint);
     $('btnPass').addEventListener('click', passTurn);
     $('btnMenu').addEventListener('click', function () { openMenu('settings'); });
     $('sheetClose').addEventListener('click', closeSheet);
+    $('hintClose').addEventListener('click', clearHint);
     $('backdrop').addEventListener('click', function (e) {
       if (e.target === $('backdrop')) closeSheet();
     });
@@ -1055,6 +1365,12 @@
           if (state.pending && state.pending.id === d.id) {
             state.pending.apply(d);
             state.pending = null;
+          }
+        } else if (d.cmd === 'pv') {
+          var hp = state.hintPending;
+          if (hp && hp.id === d.id) {
+            state.hintPending = null;
+            hp.handle(d);
           }
         } else if (d.cmd === 'error') {
           console.error('AI 엔진 오류:', d.message);
@@ -1126,6 +1442,10 @@
       });
     },
     render: render,
+    hint: hint,
+    hintToggle: toggleHint,
+    hintClear: clearHint,
+    hintLine: buildHintLine,
     PAD: PAD, CELL: CELL
   };
 

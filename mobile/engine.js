@@ -410,15 +410,73 @@
     };
   }
 
-  var Engine = { think: think, clear: ttClear, MATE: MATE };
+  /* ── 훈수용 주요 변화(PV) ──
+     think() 를 한 수씩 이어 붙여 최대 length 수의 최선 수순을 만든다.
+     각 수는 depth 남짓의 탐색 결과라 WASM 이 없는 환경에서도 참고할 만하다. */
+  function pvLine(boardArr, toMove, opts) {
+    opts = opts || {};
+    var maxLen = Math.max(1, Math.min(5, opts.length || 5));
+    var depth = Math.max(1, Math.min(6, opts.depth || 3));
+    var budget = Math.max(80, Math.min(8000, opts.movetime || 1200));
+    var dum = opts.dumSide || -1;
+    var started = now();
+    var arr = new Int8Array(N);
+    arr.set(boardArr);
+    var turn = toMove;
+    var line = [];
+    var depths = [];
+
+    for (var i = 0; i < maxLen; i++) {
+      var remain = budget - (now() - started);
+      var left = maxLen - i;
+      if (remain < 60) break;
+      /* 남은 시간을 남은 수에 나눠 배분 → 5수를 빠짐없이 채운다 */
+      var slice = Math.max(90, Math.min(420, Math.floor(remain / left)));
+      var res;
+      try {
+        res = think(arr, turn, {
+          movetime: slice,
+          maxDepth: depth,
+          minDepth: Math.max(1, depth - 1),
+          dumSide: dum
+        });
+      } catch (e) {
+        break;
+      }
+      if (!res || !res.move) break;
+      var from = (res.move / 100) | 0, to = res.move % 100;
+      if (from === to) break;
+      var p = arr[from];
+      if (!p || R.signOf(p) !== turn) break;
+      line.push(res.move);
+      depths.push(res.depth || 0);
+      R.doMove(arr, res.move);
+      turn = -turn;
+    }
+
+    return {
+      line: line,
+      depth: depths.length ? Math.max.apply(null, depths) : 0,
+      time: Math.round(now() - started)
+    };
+  }
+
+  var Engine = { think: think, pvLine: pvLine, clear: ttClear, MATE: MATE };
 
   global.JanggiEngine = Engine;
 
   if (typeof importScripts === 'function') {
     global.onmessage = function (e) {
       var d = e.data || {};
-      if (d.cmd !== 'go') return;
+      if (d.cmd !== 'go' && d.cmd !== 'pv') return;
       try {
+        if (d.cmd === 'pv') {
+          var pv = pvLine(d.board, d.side, d.opts || {});
+          pv.cmd = 'pv';
+          pv.id = d.id;
+          global.postMessage(pv);
+          return;
+        }
         var out = think(d.board, d.side, d.opts || {});
         out.cmd = 'result';
         out.id = d.id;
