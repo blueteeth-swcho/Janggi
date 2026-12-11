@@ -857,7 +857,9 @@
       .catch(function () { fallbackThink(id, apply); });
   }
 
-  /* 엔진 후보 수 중 우리 규칙으로도 합법인 수를 고른다(교차 검증) */
+  /* 엔진 후보 수 중 우리 규칙으로도 합법인 수를 고른다(교차 검증).
+     단, 엔진 1순위가 한수 쉼이면 그대로 따른다 — 빅장 국면에서 "무승부 받아들이기"가
+     바로 그 쉼이고, 이걸 건너뛰고 다음 후보(빅장을 깨는 수)를 두면 엔진의 판단과 어긋난다. */
   function pickMove(res) {
     var g = state.game;
     var cands = [];
@@ -867,11 +869,15 @@
     var passSeen = false;
     for (var i = 0; i < cands.length; i++) {
       var s = cands[i];
-      if (s === '0000' || s === '00000') { passSeen = true; continue; }   // UCI 한수 쉼
+      if (s === '0000') continue;                 // 엔진이 수를 못 냄 — 우리 규칙으로 다시 찾는다
       var m = uciToMove(s);
       if (m < 0) continue;
       var from = (m / 100) | 0, to = m % 100;
-      if (from === to) { passSeen = true; continue; }
+      if (from === to) {                          // 같은 칸 → UCI 한수 쉼
+        passSeen = true;
+        if (i === 0 && !g.inCheck(g.turn)) return -1;
+        continue;
+      }
       if (g.isLegal(m)) return m;
     }
     // 실제 수가 없고 엔진도 쉼을 제시했을 때만 한수 쉼
