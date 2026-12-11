@@ -187,14 +187,18 @@
     var skill = Math.max(-20, Math.min(20, req.skill === undefined ? 20 : req.skill));
     var depth = Math.max(1, Math.min(40, req.depth || 12));
     var movetime = Math.max(50, Math.min(20000, req.movetime || 800));
+    /* 훈수는 최선 1수에만 집중(multipv 1), AI 대국은 기본 MULTIPV(4)로 다양성 유지 */
+    var multipv = req.multipv ? Math.max(1, Math.min(10, req.multipv)) : MULTIPV;
     if (engine) {
+      engine.postMessage('setoption name UCI_LimitStrength value false');
       engine.postMessage('setoption name Skill Level value ' + skill);
-      engine.postMessage('setoption name MultiPV value ' + MULTIPV);
+      engine.postMessage('setoption name MultiPV value ' + multipv);
     }
 
     active = {
       id: req.id,
       lines: {},
+      multipv: multipv,
       startedAt: Date.now()
     };
 

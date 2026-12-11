@@ -143,7 +143,8 @@
       pending[id] = resolve;
       worker.postMessage({
         cmd: 'go', id: id, fen: req.fen,
-        skill: req.skill, depth: req.depth, movetime: req.movetime
+        skill: req.skill, depth: req.depth, movetime: req.movetime,
+        multipv: req.multipv
       });
       setTimeout(function () {
         if (!pending[id]) return;
@@ -199,12 +200,6 @@
 
   function fmt(v) { return Math.round(v * 10) / 10; }
 
-  /* 요약 칩용 짧은 좌표 표기: (1,7)→(1,6) → 1,7→1,6 */
-  function hintCoord(m) {
-    return (J.xOf((m / 100) | 0) + 1) + ',' + (J.yOf((m / 100) | 0) + 1) + '→' +
-      (J.xOf(m % 100) + 1) + ',' + (J.yOf(m % 100) + 1);
-  }
-
   /* 판 좌표(좌상단 원점)로 변환 — 판이 뒤집혀 있으면 180도 회전 */
   function hintPoint(sq) {
     var x = PAD + (sq % 9) * CELL;
@@ -221,10 +216,6 @@
     state.hintPending = null;
     var svg = $('hintLayer');
     if (svg && svg.innerHTML) svg.innerHTML = '';
-    var bar = $('hintBar');
-    if (bar) bar.hidden = true;
-    var txt = $('hintText');
-    if (txt) txt.innerHTML = '';
     updateHintBtn();
   }
 
@@ -238,6 +229,10 @@
     b.classList.toggle('on', hint.on);
     b.classList.toggle('busy', hint.busy);
     b.setAttribute('aria-pressed', hint.on ? 'true' : 'false');
+    /* 계산 중 표시는 버튼 상태로만 — 판 크기를 건드리는 별도 줄은 두지 않는다 */
+    b.title = hint.on
+      ? '훈수' + (hint.busy ? ' 계산 중…' : (hint.depth ? ' · ' + (hint.engine === 'fairy' ? 'Fairy-Stockfish' : '내장 엔진') + ' d' + hint.depth : ''))
+      : '훈수';
   }
 
   /* 엔진이 준 수열을 우리 규칙으로 하나씩 검증해 5수 라인을 만든다 */
@@ -349,31 +344,6 @@
     svg.innerHTML = out.join('');
   }
 
-  function renderHintBar() {
-    var bar = $('hintBar'), txt = $('hintText'), tag = $('hintTag');
-    if (!bar || !txt) return;
-    if (!hint.on) { bar.hidden = true; txt.innerHTML = ''; return; }
-    bar.hidden = false;
-    if (hint.busy) {
-      txt.innerHTML = '<span class="hint-loading">최선의 5수를 계산하는 중</span>';
-      return;
-    }
-    if (!hint.line.length) { bar.hidden = true; return; }
-    var parts = [];
-    for (var i = 0; i < hint.line.length; i++) {
-      var e = hint.line[i];
-      var mine = e.side === state.userSide;
-      parts.push('<span class="hint-mv ' + (mine ? 'my' : 'op') + '"><b>' + (i + 1) + '</b>' +
-        e.glyph + ' ' + hintCoord(e.m) + '</span>');
-    }
-    txt.innerHTML = parts.join('');
-    if (tag) {
-      tag.textContent = '💡 훈수';
-      tag.title = (hint.engine === 'fairy' ? 'Fairy-Stockfish' : '내장 엔진') +
-        (hint.depth ? ' d' + hint.depth : '');
-    }
-  }
-
   function askJsHint(g, id, done) {
     var payload = {
       cmd: 'pv', id: id,
@@ -422,7 +392,6 @@
     hint.engine = '';
     updateHintBtn();
     renderHint();
-    renderHintBar();
     Sound.select();
 
     var fen = fenOf(g.b, g.turn);
@@ -444,7 +413,6 @@
       hint.depth = (meta && meta.depth) || 0;
       updateHintBtn();
       renderHint();
-      renderHintBar();
     };
 
     var tryJs = function () {
@@ -452,11 +420,11 @@
       askJsHint(g, id, done);
     };
 
-    /* WASM 엔진이 준비 중이라 늦어지면 4.2초 뒤 내장 엔진 결과로 먼저 보여 준다 */
-    guard = setTimeout(tryJs, 4200);
+    /* WASM 계산(2.2초 + 준비 시간)이 끝나기 전에 내장 엔진으로 떨어지지 않도록 여유 있게 */
+    guard = setTimeout(tryJs, 5500);
 
-    /* 난이도와 무관하게 충분히 강하게(전력) — 6~10수급 주요 변화 */
-    Fairy.think({ fen: fen, skill: 20, depth: 14, movetime: 1400 })
+    /* 난이도와 무관하게 충분히 강하게(전력) — 18수 깊이, 최선 1수에만 집중 */
+    Fairy.think({ fen: fen, skill: 20, depth: 18, movetime: 2200, multipv: 1 })
       .then(function (res) {
         if (id !== hint.reqId || !hint.on || settled) return;
         if (res && res.pv && res.pv.length) {
@@ -1340,7 +1308,6 @@
     $('btnPass').addEventListener('click', passTurn);
     $('btnMenu').addEventListener('click', function () { openMenu('settings'); });
     $('sheetClose').addEventListener('click', closeSheet);
-    $('hintClose').addEventListener('click', clearHint);
     $('backdrop').addEventListener('click', function (e) {
       if (e.target === $('backdrop')) closeSheet();
     });

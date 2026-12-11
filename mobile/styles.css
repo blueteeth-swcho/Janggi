@@ -391,101 +391,6 @@ body {
 
 .banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
-/* ── 훈수 요약 줄 ─────────────────────────────── */
-
-.hintbar {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 10px;
-  margin: 0 4px;
-  min-height: 26px;
-  flex: 0 0 auto;
-  border-radius: 9px;
-  background: linear-gradient(180deg, rgba(217, 178, 106, .14), rgba(217, 178, 106, .06));
-  border: 1px solid rgba(217, 178, 106, .28);
-  box-shadow: inset 0 1px 0 rgba(255, 232, 190, .08);
-}
-
-.hintbar[hidden] { display: none; }
-
-.hint-tag {
-  flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .02em;
-  color: var(--gold);
-  white-space: nowrap;
-}
-
-.hint-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px 7px;
-  overflow: hidden;
-  font-size: 11px;
-  line-height: 1.25;
-  color: rgba(243, 230, 205, .9);
-}
-
-.hint-mv {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-variant-numeric: tabular-nums;
-}
-
-.hint-mv b {
-  display: inline-grid;
-  place-items: center;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  font-size: 8.5px;
-  font-weight: 900;
-  color: #10231a;
-  background: #4ec79a;
-}
-
-.hint-mv.op b { color: #2a1708; background: #f0a44c; }
-.hint-mv.op { color: rgba(240, 164, 76, .95); }
-.hint-mv.my { color: rgba(126, 228, 188, .95); }
-
-.hint-sep { flex: 0 0 auto; color: rgba(243, 230, 205, .3); }
-
-.hint-loading { color: rgba(243, 230, 205, .6); font-style: normal; }
-.hint-loading::after {
-  content: "";
-  display: inline-block;
-  width: 7px; height: 7px;
-  margin-left: 6px;
-  border-radius: 50%;
-  border: 1.6px solid rgba(217, 178, 106, .9);
-  border-top-color: transparent;
-  vertical-align: -1px;
-  animation: hintSpin .7s linear infinite;
-}
-
-@keyframes hintSpin { to { transform: rotate(360deg); } }
-
-.hint-close {
-  flex: 0 0 auto;
-  width: 20px; height: 20px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 1px solid rgba(217, 178, 106, .22);
-  background: rgba(0, 0, 0, .2);
-  color: rgba(243, 230, 205, .6);
-  font-size: 10px;
-  line-height: 1;
-}
-
 /* ── 상태줄 ───────────────────────────────────── */
 
 .statusbar {
@@ -883,8 +788,6 @@ body {
   .status-sub { font-size: 12.5px; }
   .ctrl { padding: 9px 2px 8px; border-radius: 14px; font-size: 12px; }
   .ctrl .ico { font-size: 17px; }
-  .hint-tag { font-size: 12px; }
-  .hint-text { font-size: 12px; }
 }
 
 /* 작은 화면 보정 (PC 의 낮은 창 포함 — 판 크기를 우선) */
@@ -894,8 +797,6 @@ body {
   .ctrl { padding: 6px 2px 5px; font-size: 10px; }
   .ctrl .ico { font-size: 13px; }
   .statusbar { height: 22px; }
-  .hintbar { min-height: 23px; }
-  .hint-text { font-size: 10.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
