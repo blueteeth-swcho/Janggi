@@ -34,6 +34,9 @@
   var startedAt = 0;
   var searchDepthMax = 6;
 
+  /* 두 궁의 위치 — 빅장(마주 봄) 판정을 싸게 하려고 doM/undoM 에서 계속 따라간다 */
+  var ckSq = -1, hkSq = -1;
+
   /* ── TT: 2^19 슬롯 ── */
   var TT_BITS = 19;
   var TT_SIZE = 1 << TT_BITS;
@@ -66,11 +69,12 @@
     return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   }
 
-  /* ── make / unmake (해시·차례 유지) ── */
+  /* ── make / unmake (해시·차례·궁 위치 유지) ── */
   function doM(m) {
     var from = (m / 100) | 0, to = m % 100;
     var p = b[from], cap = b[to];
     b[to] = p; b[from] = 0;
+    if (p === R.KING) ckSq = to; else if (p === -R.KING) hkSq = to;
     hash ^= R.ZOB[p + 7][from] ^ R.ZOB[p + 7][to];
     if (cap !== 0) hash ^= R.ZOB[cap + 7][to];
     hash ^= R.ZTURN;
@@ -81,10 +85,28 @@
     var from = (m / 100) | 0, to = m % 100;
     var p = b[to];
     b[from] = p; b[to] = cap;
+    if (p === R.KING) ckSq = from; else if (p === -R.KING) hkSq = from;
     hash ^= R.ZOB[p + 7][from] ^ R.ZOB[p + 7][to];
     if (cap !== 0) hash ^= R.ZOB[cap + 7][to];
     hash ^= R.ZTURN;
     side = -side;
+  }
+
+  function syncKings() {
+    ckSq = -1; hkSq = -1;
+    for (var i = 0; i < N; i++) {
+      if (b[i] === R.KING) ckSq = i; else if (b[i] === -R.KING) hkSq = i;
+    }
+  }
+
+  /* 지금 국면이 빅장(두 궁이 사이 기물 없이 마주 봄)인가 — kingSq 캐시를 쓴다 */
+  function facingNow() {
+    if (ckSq < 0 || hkSq < 0) return false;
+    if (ckSq % 9 !== hkSq % 9) return false;
+    var x = ckSq % 9;
+    var y1 = ckSq < hkSq ? ckSq : hkSq, y2 = ckSq < hkSq ? hkSq : ckSq;
+    for (var i = y1 + 9; i < y2; i += 9) if (b[i] !== 0) return false;
+    return true;
   }
 
   function evalForSide() {
@@ -124,6 +146,8 @@
     // 연속 장군이 너무 깊어지면 평가로 끊는다(무한 장군 수열 폭발 방지)
     if (checked && chain >= 3) return evalForSide();
 
+    var facing0 = facingNow();
+
     if (!checked) {
       var stand = evalForSide();
       if (stand >= beta) return beta;
@@ -156,7 +180,8 @@
       var c = doM(mm);
       if (R.typeOf(c) === R.KING) { undoM(mm, c); return MATE - ply; }
       legal++;
-      var val = -qsearch(-beta, -alpha, ply + 1, nextChain);
+      /* 빅장을 피하지 않고 그대로 둔 수는 무승부(0) — 탐색 대신 그대로 정한다 */
+      var val = (facing0 && facingNow()) ? 0 : -qsearch(-beta, -alpha, ply + 1, nextChain);
       undoM(mm, c);
       if (val > best) best = val;
       if (val > alpha) alpha = val;
@@ -188,6 +213,7 @@
     if (depth <= 0) return qsearch(alpha, beta, ply, 0);
 
     var checked = R.inCheck(b, side);
+    var facing0 = facingNow();
     var probe = ttProbe(hash);
     var ttBest = 0;
     if (probe) {
@@ -204,7 +230,8 @@
     var newDepth = depth - 1 + extension;
 
     // Null move (장기에서는 한수 쉼이 합법이므로 안전하게 쓸 수 있다)
-    if (allowNull && !checked && depth >= 3 && ply > 0 && hasNonPawn()) {
+    //  빅장 상태의 쉼은 무승부이므로 그 자리에서는 쓰지 않는다
+    if (allowNull && !checked && !facing0 && depth >= 3 && ply > 0 && hasNonPawn()) {
       hash ^= R.ZTURN; side = -side;
       var nullScore = -pvs(depth - 3, -beta, -beta + 1, ply + 1, false);
       side = -side; hash ^= R.ZTURN;
@@ -246,7 +273,9 @@
       legal++;
 
       var score;
-      if (legal === 1) {
+      if (facing0 && facingNow()) {
+        score = 0;                       // 빅장을 피하지 않았다 → 빅장 무승부
+      } else if (legal === 1) {
         score = -pvs(newDepth, -beta, -alpha, ply + 1, true);
       } else {
         var red = 0;
@@ -311,6 +340,7 @@
   function rootSearch(depth, alpha, beta, prevBest) {
     var moves = rootMoves();
     if (!moves.length) return { move: 0, score: -MATE, nodes: nodes };
+    var facing0 = facingNow();
 
     var sc = new Int32Array(moves.length);
     for (var i = 0; i < moves.length; i++) {
@@ -330,7 +360,9 @@
       var mm = moves[k];
       var c = doM(mm);
       var score;
-      if (k === 0) score = -pvs(depth - 1, -beta, -alpha, 1, true);
+      if (facing0 && facingNow()) {
+        score = 0;                       // 빅장 유지 = 무승부 (지고 있을 때는 이것을 고른다)
+      } else if (k === 0) score = -pvs(depth - 1, -beta, -alpha, 1, true);
       else {
         score = -pvs(depth - 1, -alpha - 1, -alpha, 1, true);
         if (score > alpha && score < beta) score = -pvs(depth - 1, -beta, -alpha, 1, true);
@@ -354,6 +386,7 @@
 
     b.set(boardArr);
     side = toMove;
+    syncKings();
     hash = R.hashBoard(b, side);
     nodes = 0;
     pathLen = 0;
@@ -394,6 +427,7 @@
     // 시간 초과로 중단되면 탐색 도중 둔 수가 남아 있을 수 있으니 국면을 되돌린다
     b.set(boardArr);
     side = toMove;
+    syncKings();
     hash = R.hashBoard(b, side);
     pathLen = 0;
 
@@ -450,9 +484,11 @@
       if (from === to) break;
       var p = arr[from];
       if (!p || R.signOf(p) !== turn) break;
+      var wasFacing = R.kingsFacing(arr);
       line.push(res.move);
       depths.push(res.depth || 0);
       R.doMove(arr, res.move);
+      if (wasFacing && R.kingsFacing(arr)) break;   // 빅장 무승부로 끝나는 수 — 수순 끝
       turn = -turn;
     }
 

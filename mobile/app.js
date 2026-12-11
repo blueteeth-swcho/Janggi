@@ -88,6 +88,7 @@
     var worker = null;
     var status = 'idle';          // idle | loading | ready | failed
     var name = '';
+    var variant = '';
     var seq = 0;
     var pending = {};
     var waiters = [];
@@ -116,6 +117,7 @@
     function onMessage(d) {
       if (d.cmd === 'ready') {
         name = d.engine || 'Fairy-Stockfish';
+        variant = d.variant || '';
         status = 'ready';
         drain();
         return;
@@ -180,7 +182,8 @@
         if (status === 'ready') return 'Fairy-Stockfish (WASM)';
         if (status === 'loading') return '엔진 준비 중…';
         return '내장 엔진 (폴백)';
-      }
+      },
+      variant: function () { return variant; }
     };
   })();
 
@@ -248,12 +251,14 @@
       if (from === to) break;                       // 한수 쉼 — 수순 끝
       var p = b[from];
       if (!p || J.signOf(p) !== side) break;
+      var wasFacing = J.kingsFacing(b);
       var cap = J.doMove(b, m);
       if (J.inCheck(b, side) || J.typeOf(cap) === J.KING) { J.undoMoveRaw(b, m, cap); break; }
       out.push({
         m: m, from: from, to: to, side: side, cap: cap,
         glyph: J.GLYPH[side + ':' + J.typeOf(b[to])]
       });
+      if (wasFacing && J.kingsFacing(b)) break;      // 빅장 무승부로 끝나는 수 — 수순 끝
       side = -side;
     }
     return out;
@@ -742,13 +747,17 @@
       return;
     }
 
+    var facing = g.kingsFacing();
+
     if (g.turn === state.userSide) {
       st.textContent = sideLabel(g.turn) + ' 차례 · 나';
       sub.textContent = state.legal.length ? '이동할 곳을 고르세요' : '기물을 눌러 이동';
-      if (g.inCheck(g.turn)) sub.textContent = '장군! 궁을 지켜야 합니다';
+      if (facing) sub.textContent = '빅장! 피하지 않으면 무승부';
+      else if (g.inCheck(g.turn)) sub.textContent = '장군! 궁을 지켜야 합니다';
     } else {
       st.textContent = sideLabel(g.turn) + ' 차례 · AI';
       sub.textContent = state.thinking ? '생각 중…' : 'AI가 둘 차례';
+      if (facing) sub.textContent = '빅장 · AI가 피하지 않으면 무승부';
     }
   }
 
@@ -857,7 +866,9 @@
 
     var passSeen = false;
     for (var i = 0; i < cands.length; i++) {
-      var m = uciToMove(cands[i]);
+      var s = cands[i];
+      if (s === '0000' || s === '00000') { passSeen = true; continue; }   // UCI 한수 쉼
+      var m = uciToMove(s);
       if (m < 0) continue;
       var from = (m / 100) | 0, to = m % 100;
       if (from === to) { passSeen = true; continue; }
@@ -934,6 +945,10 @@
     if (rec && rec.check && !state.game.over) {
       showBanner('장군', 1200);
       Sound.check();
+    } else if (rec && rec.facingCreated && !state.game.over) {
+      /* 방금 이 수로 두 궁이 마주 보게 됐다 — 상대가 피하지 않으면 무승부 */
+      showBanner('빅장! (피하지 않으면 무승부)', 1800);
+      Sound.check();
     }
     if (state.game.over) { finishGame(); return; }
     if (state.game.turn !== state.userSide) scheduleAI();
@@ -968,7 +983,7 @@
     if (!g.result) return;
     var w = g.result.winner;
     if (w === 0) {
-      showBanner('무승부', 2000);
+      showBanner(g.result.reason || '무승부', 2200);
     } else if (isUser(w)) {
       Sound.win();
       showBanner('승리!', 2200);
@@ -1184,7 +1199,7 @@
             '<div class="rowline"><span>내 진영</span><span style="opacity:.6">' + sideLabel(state.userSide) + ' · ' + (state.userSide === J.CHO ? '아래' : '위') + '</span></div>' +
             '<div class="rowline"><span>포진</span><span style="opacity:.6">' + state.choForm + ' / ' + state.hanForm + '</span></div>' +
             '<div class="note">차·포의 궁성 대각선, 포의 넘기 규칙, 졸의 궁성 대각선 전진까지 한국 장기 정식 규칙으로 둡니다. ' +
-            '빅장(두 궁이 마주 보는 자리)은 둘 수 없는 수로 처리합니다.</div>' +
+            '빅장(두 궁이 마주 보는 자리)은 정식 규칙대로 둘 수 있고, 상대가 피하지 않고 그대로 두면 무승부가 됩니다.</div>' +
             '<button class="ghost" id="btnRules">처음부터 다시 보기 (새 대국)</button>';
           tb.querySelectorAll('button[data-group="level"]').forEach(function (b) {
             b.addEventListener('click', function () {

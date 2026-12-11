@@ -400,24 +400,29 @@
     return -1;
   }
 
+  /* 빅장(비장): 두 궁이 같은 열에서 사이에 아무 기물 없이 마주 보는 상태.
+     한국 정식 규칙에서는 이런 수가 합법이고, 상대가 피하지 않고 그대로 두면 무승부가 된다.
+     (장군 판정과는 별개 — 궁은 한 칸만 움직이므로 마주 봐도 서로를 공격하지 않는다.) */
   function kingsFacing(b) {
-    if (findKing(b, CHO) < 0 || findKing(b, HAN) < 0) return false;
     var ck = -1, hk = -1;
     for (var i = 0; i < N; i++) {
-      if (b[i] === KING) ck = i; else if (b[i] === -KING) hk = i;
+      var p = b[i];
+      if (p === KING) ck = i; else if (p === -KING) hk = i;
     }
+    if (ck < 0 || hk < 0) return false;
     if (ck % COLS !== hk % COLS) return false;
     var x = ck % COLS;
-    var y1 = Math.min(yOf(ck), yOf(hk)), y2 = Math.max(yOf(ck), yOf(hk));
+    var cy = yOf(ck), hy = yOf(hk);
+    var y1 = cy < hy ? cy : hy, y2 = cy < hy ? hy : cy;
     for (var y = y1 + 1; y < y2; y++) if (b[y * COLS + x] !== 0) return false;
     return true; // 빅장
   }
 
+  /* 장군 판정 — 순수하게 공격받는지만 본다. 빅장은 장군이 아니다. */
   function inCheck(b, side) {
     var k = findKing(b, side);
     if (k < 0) return true;
-    if (isAttacked(b, k % COLS, yOf(k), -side)) return true;
-    return kingsFacing(b);
+    return isAttacked(b, k % COLS, yOf(k), -side);
   }
 
   /* ────────────────────────── make / unmake ────────────────────────── */
@@ -646,10 +651,15 @@
     if (this.over) return null;
     if (!this.isLegal(m)) return null;
     var from = (m / 100) | 0, to = m % 100;
+    var wasFacing = kingsFacing(this.b);
     var cap = doMove(this.b, m);
+    var nowFacing = kingsFacing(this.b);
     var rec = {
       m: m, from: from, to: to, cap: cap, side: this.turn,
-      text: moveText(m), glyph: GLYPH[this.turn + ':' + typeOf(this.b[to])]
+      text: moveText(m), glyph: GLYPH[this.turn + ':' + typeOf(this.b[to])],
+      facingBefore: wasFacing, facingAfter: nowFacing,
+      facingCreated: !wasFacing && nowFacing,   // 이 수로 빅장을 걸었다
+      facingKept: wasFacing && nowFacing        // 빅장을 피하지 않았다 → 무승부
     };
     this.turn = -this.turn;
     this.history.push(rec);
@@ -657,23 +667,26 @@
     var h = hashBoard(this.b, this.turn);
     this.hashes.push(h);
     rec.check = this.inCheck(this.turn);
-    this._updateStatus();
+    this._updateStatus(wasFacing);
     return rec;
   };
 
-  /** 한수 쉼 */
+  /** 한수 쉼 — 빅장을 피하지 않고 그대로 두면 이것도 빅장 무승부가 된다 */
   Game.prototype.pass = function () {
     if (this.over) return null;
     if (this.inCheck(this.turn)) return null;
+    var wasFacing = kingsFacing(this.b);
     this.turn = -this.turn;
-    if (!this.inCheck(this.turn) && kingsFacing(this.b)) { this.turn = -this.turn; return null; }
-    var rec = { m: -1, from: -1, to: -1, cap: 0, side: -this.turn, pass: true, text: '한수 쉼', glyph: '休' };
+    var rec = {
+      m: -1, from: -1, to: -1, cap: 0, side: -this.turn, pass: true, text: '한수 쉼', glyph: '休',
+      facingBefore: wasFacing, facingAfter: wasFacing,
+      facingCreated: false, facingKept: wasFacing
+    };
     this.history.push(rec);
     this.lastMove = rec;
     this.hashes.push(hashBoard(this.b, this.turn));
     rec.check = this.inCheck(this.turn);
-    void rec;
-    this._updateStatus();
+    this._updateStatus(wasFacing);
     return rec;
   };
 
@@ -699,10 +712,16 @@
     return c;
   };
 
-  Game.prototype._updateStatus = function () {
+  Game.prototype._updateStatus = function (wasFacing) {
     this.over = false;
     this.result = null;
     var side = this.turn;
+    // 빅장을 피하지 않았다 → 빅장 무승부
+    if (wasFacing && kingsFacing(this.b)) {
+      this.over = true;
+      this.result = { winner: 0, reason: '빅장 무승부', detail: '빅장을 피하지 않았습니다' };
+      return;
+    }
     if (this.repetition() >= 3) {
       this.over = true;
       this.result = { winner: 0, reason: '무승부', detail: '같은 국면 3회 반복' };

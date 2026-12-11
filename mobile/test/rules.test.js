@@ -6,7 +6,11 @@
  *   3) 수 생성(genMoves) ↔ 공격 판정(isAttacked) 교차 검증
  *      - 실제 대국 표본(랜덤 합법수 진행) + 임의 배치 국면
  *      - "어떤 기물이 x,y로 갈 수 있으면 isAttacked(x,y)는 반드시 true"
- *      - inCheck(b, side) === (빅장 || 상대 수도로 왕을 잡을 수 있음)
+ *      - inCheck(b, side) === (상대 수도로 왕을 잡을 수 있음)  ← 빅장은 장군이 아니다
+ *   4) 빅장(비장) 정식 규칙
+ *      - 빅장을 만드는 수는 합법수(궁 이동·사이 기물 치우기)
+ *      - 빅장 상태에서 상대가 피하지 않고 두면(또는 한수 쉼) 빅장 무승부
+ *      - 궁을 다른 열로 피하거나 사이에 기물을 끼우면 대국 계속
  */
 (function (root) {
   'use strict';
@@ -195,10 +199,10 @@
           } else res.pass++;
         }
       }
-      // (나) 장군 판정 == (빅장 || 상대 수도로 왕을 잡을 수 있음)
+      // (나) 장군 판정 == 상대 수도로 왕을 잡을 수 있음 (빅장은 장군이 아니다)
       for (var sj = 0; sj < 2; sj++) {
         var s2 = sj === 0 ? CHO : HAN;
-        var expect = R.kingsFacing(b) || kingCapturable(b, s2);
+        var expect = kingCapturable(b, s2);
         var got = R.inCheck(b, s2) === true;
         if (got !== expect) {
           res.fail++;
@@ -220,6 +224,7 @@
 
     var forms = Object.keys(R.FORMATIONS);
     var positions = 0;
+    var facingSamples = 0, facingCreatedSamples = 0;
     for (var gnum = 0; gnum < 120; gnum++) {
       var g = new R.Game();
       g.setup(forms[(rnd() * forms.length) | 0], forms[(rnd() * forms.length) | 0], rnd() < 0.5 ? CHO : HAN);
@@ -227,13 +232,22 @@
       for (var ply = 0; ply < 70 && !g.over; ply++) {
         var mv = g.legalMoves(g.turn);
         if (!mv.length) break;
-        g.play(mv[(rnd() * mv.length) | 0]);
+        var rec = g.play(mv[(rnd() * mv.length) | 0]);
+        if (rec && rec.facingKept) {
+          // 빅장을 피하지 않은 수 → 반드시 빅장 무승부로 끝난다
+          ok(g.over && g.result && g.result.winner === 0 && g.result.reason === '빅장 무승부',
+            '표본 대국: 빅장 유지 수가 빅장 무승부로 종료 [' + gnum + '/' + ply + ']');
+          note('표본 대국에서 빅장 무승부 발생 [' + gnum + '/' + ply + ']');
+        }
+        if (rec && rec.facingCreated) facingCreatedSamples++;
+        if (g.kingsFacing()) facingSamples++;
         checkPosition(g.b, 'game' + gnum + '.ply' + ply); positions++;
         if (res.failures.length > 40) break;
       }
       if (res.failures.length > 40) break;
     }
-    note('대국 표본 국면 ' + positions + '개 검사');
+    note('대국 표본 국면 ' + positions + '개 검사 · 빅장 국면 ' + facingSamples +
+      ' · 새로 빅장을 만든 수 ' + facingCreatedSamples);
 
     // (b) 임의 배치 국면 (왕·사는 궁성 안, 나머지는 전 구역 무작위)
     var SET = [];
@@ -278,7 +292,137 @@
     }
     note('임의 배치 국면 ' + rp + '개 검사');
 
-    /* ─────────── 4) 기준값(회귀) ─────────── */
+    /* ─────────── 4) 빅장(비장) 정식 규칙 ─────────── */
+
+    (function bikjang() {
+      /* 판 만들기: 초 궁 (4,8) · 사 (3,9) · 사 (5,9) · 차 (4,5) / 한 궁 (4,1) · 사 (3,2) */
+      function base() {
+        var b = emptyBoard();
+        put(b, 4, 8, CHO * KING);
+        put(b, 3, 9, CHO * GUARD);
+        put(b, 5, 9, CHO * GUARD);
+        put(b, 4, 5, CHO * CHARIOT);      // 두 궁 사이를 막고 있는 기물
+        put(b, 4, 1, HAN * KING);
+        put(b, 3, 2, HAN * GUARD);
+        return b;
+      }
+      function mk(b, turn) {
+        var g = new R.Game();
+        g.b = new Int8Array(b);
+        g.turn = turn;
+        g.hashes = [R.hashBoard(g.b, turn)];
+        return g;
+      }
+      function legalOf(g) {
+        var out = {};
+        var mv = g.legalMoves(g.turn);
+        for (var i = 0; i < mv.length; i++) out[mv[i]] = true;
+        return out;
+      }
+
+      // (a) 막는 기물이 없으면 두 궁이 마주 보지만, 장군은 아니다
+      var open = base();
+      open[R.idx(4, 5)] = 0;
+      ok(R.kingsFacing(open) === true, '빅장: 두 궁이 같은 열에서 마주 봄');
+      ok(R.inCheck(open, CHO) === false, '빅장: 초는 장군 아님(마주 봄은 장군이 아니다)');
+      ok(R.inCheck(open, HAN) === false, '빅장: 한도 장군 아님');
+      ok(R.isAttacked(open, 4, 1, CHO) === false, '빅장: 궁은 마주 본 궁을 공격하지 않음');
+      ok(R.isAttacked(open, 4, 8, HAN) === false, '빅장: 반대 방향도 마찬가지');
+
+      // 사이에 기물이 끼면 빅장이 아니다
+      var blocked = base();
+      ok(R.kingsFacing(blocked) === false, '빅장 아님: 사이에 기물이 있음');
+
+      // (b) 빅장을 만드는 수가 합법수 (예전에는 불법수로 막혔던 수)
+      var g1 = mk(base(), CHO);
+      var create = R.idx(4, 5) * 100 + R.idx(0, 5);   // 차를 옆으로 빼서 두 궁을 마주 보게
+      ok(legalOf(g1)[create] === true, '빅장: 사이 기물을 치우는 수가 합법수');
+      var rec1 = g1.play(create);
+      ok(!!rec1, '빅장: 사이 기물 치우기 착수 성공');
+      ok(rec1 && rec1.facingCreated === true, '빅장: 수 정보에 빅장 생성 표시');
+      ok(rec1 && rec1.facingKept === false, '빅장: 이 수 자신은 빅장을 유지한 수가 아님');
+      ok(g1.kingsFacing() === true, '빅장: 착수 후 실제로 마주 봄');
+      ok(g1.over === false && g1.result === null, '빅장: 만든 쪽은 대국이 끝나지 않음');
+      ok(rec1 && rec1.check === false, '빅장: 빅장은 장군으로 기록되지 않음');
+
+      // (b-2) 궁을 옮겨 빅장을 만드는 수도 합법수
+      var bKingMove = base();
+      bKingMove[R.idx(4, 5)] = 0;                 // 사이를 비워 두고
+      bKingMove[R.idx(4, 8)] = 0;
+      put(bKingMove, 3, 8, CHO * KING);          // 초 궁 (3,8) → (4,8) 로 마주 보게
+      var gKing = mk(bKingMove, CHO);
+      var kingToFace = R.idx(3, 8) * 100 + R.idx(4, 8);
+      ok(legalOf(gKing)[kingToFace] === true, '빅장: 궁을 마주 보는 자리로 옮기는 수가 합법수');
+      var recK = gKing.play(kingToFace);
+      ok(!!recK && recK.facingCreated === true && gKing.kingsFacing() === true,
+        '빅장: 궁 이동으로 빅장 생성');
+      ok(gKing.over === false, '빅장: 궁으로 만들어도 대국 계속');
+
+      // (c) 상대가 피하지 않고 두면 빅장 무승부
+      var g2 = mk(base(), CHO);
+      g2.play(R.idx(4, 5) * 100 + R.idx(0, 5));   // 초가 빅장을 걺 → 이제 한 차례
+      ok(g2.turn === HAN && g2.kingsFacing() === true, '빅장 무승부 전제: 한 차례 + 마주 봄');
+      var keep = g2.play(R.idx(3, 2) * 100 + R.idx(3, 1));   // 사를 옮겨도 빅장 그대로
+      ok(!!keep && keep.facingKept === true, '빅장 무승부: 피하지 않은 수 표시');
+      ok(g2.over === true, '빅장 무승부: 대국 종료');
+      ok(g2.result && g2.result.winner === 0, '빅장 무승부: 승자 없음(무승부)');
+      ok(g2.result && g2.result.reason === '빅장 무승부', '빅장 무승부: 사유가 빅장 무승부');
+
+      // (c-2) 빅장 상태에서 한수 쉼도 빅장 무승부
+      var g3 = mk(base(), CHO);
+      g3.play(R.idx(4, 5) * 100 + R.idx(0, 5));
+      var passRec = g3.pass();
+      ok(!!passRec && passRec.facingKept === true, '빅장 무승부: 한수 쉼에 빅장 유지 표시');
+      ok(g3.over === true && g3.result && g3.result.reason === '빅장 무승부',
+        '빅장 무승부: 한수 쉼은 빅장 무승부로 끝남');
+
+      // (d) 궁을 다른 열로 피하면 대국 계속
+      var g4 = mk(base(), CHO);
+      g4.play(R.idx(4, 5) * 100 + R.idx(0, 5));
+      var kingEscape = R.idx(4, 1) * 100 + R.idx(3, 1);   // 한 궁 (4,1) → (3,1)
+      ok(legalOf(g4)[kingEscape] === true, '빅장 회피: 궁을 다른 열로 옮기는 수가 합법수');
+      var esc = g4.play(kingEscape);
+      ok(!!esc && esc.facingKept === false, '빅장 회피: 유지 표시 없음');
+      ok(g4.kingsFacing() === false, '빅장 회피: 마주 봄이 풀림');
+      ok(g4.over === false && g4.result === null, '빅장 회피: 대국 계속');
+      ok(g4.turn === CHO, '빅장 회피: 차례가 넘어감');
+
+      // (e) 두 궁 사이에 기물을 끼워도 대국 계속
+      var bInsert = base();
+      put(bInsert, 0, 4, HAN * CHARIOT);
+      var g5 = mk(bInsert, CHO);
+      g5.play(R.idx(4, 5) * 100 + R.idx(0, 5));
+      var block2 = R.idx(0, 4) * 100 + R.idx(4, 4);        // 한 차를 사이에 끼움
+      ok(legalOf(g5)[block2] === true, '빅장 회피: 사이에 기물을 끼우는 수가 합법수');
+      var blk = g5.play(block2);
+      ok(!!blk && blk.facingKept === false && g5.kingsFacing() === false,
+        '빅장 회피: 기물 끼우기로 마주 봄 해소');
+      ok(g5.over === false, '빅장 회피: 기물을 끼우면 대국 계속');
+
+      // (f) 빅장 상태에서도 장군 판정은 공격만 본다 (빅장 + 장군 동시 성립 가능)
+      var bCheck = base();
+      put(bCheck, 0, 1, CHO * CHARIOT);          // 한 궁 (4,1)을 가로로 노리는 차
+      bCheck[R.idx(4, 5)] = 0;                    // 두 궁 사이 비움 → 빅장 + 장군 대기
+      var g6 = mk(bCheck, CHO);
+      ok(R.kingsFacing(bCheck) === true, '빅장+장군: 빅장 상태');
+      ok(R.inCheck(bCheck, HAN) === true, '빅장+장군: 한은 차에 맞아 장군');
+      ok(R.inCheck(bCheck, CHO) === false, '빅장+장군: 초는 장군 아님');
+      // 장군을 풀면서 빅장을 유지하지 않는 수는 계속, 피하지 않으면 무승부
+      var g7 = mk(bCheck, HAN);
+      var legal7 = g7.legalMoves(HAN);
+      var keptFacing = 0, brokeFacing = 0, stillCheck = 0;
+      for (var i7 = 0; i7 < legal7.length; i7++) {
+        var c7 = R.doMove(g7.b, legal7[i7]);
+        if (R.inCheck(g7.b, HAN)) stillCheck++;
+        if (R.kingsFacing(g7.b)) keptFacing++; else brokeFacing++;
+        R.undoMoveRaw(g7.b, legal7[i7], c7);
+      }
+      ok(stillCheck === 0, '빅장+장군: 합법수는 모두 장군을 푼다');
+      note('빅장+장군 국면: 합법수 ' + legal7.length + ' · 마주 봄 유지 ' + keptFacing +
+        ' · 마주 봄 해소 ' + brokeFacing);
+    })();
+
+    /* ─────────── 5) 기준값(회귀) ─────────── */
 
     (function baseline() {
       var g = new R.Game();

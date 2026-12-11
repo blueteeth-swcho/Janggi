@@ -19,6 +19,8 @@
   var ready = false;
   var initDone = false;
   var engineName = '';
+  var variantLine = '';      // uci 출력의 UCI_Variant 옵션 줄(지원 변형 목록)
+  var variant = 'janggi';    // 실제로 고른 변형
 
   var active = null;     // 진행 중인 탐색
   var queued = null;     // 대기 중인 최신 요청
@@ -83,6 +85,10 @@
         engineName = line.slice(8).trim();
         return;
       }
+      if (line.indexOf('option name UCI_Variant ') === 0) {
+        variantLine = line;          // 지원 변형 목록은 uciok 앞에 온다
+        return;
+      }
       if (line === 'uciok') { onUciOk(); return; }
       if (line === 'readyok') { onReadyOk(); return; }
       return;
@@ -103,7 +109,13 @@
 
   function onUciOk() {
     if (!engine) return;
-    engine.postMessage('setoption name UCI_Variant value janggi');
+    /* 빅장(비장) 처리 — Fairy-Stockfish 의 변형별 차이
+     *   janggi          : 대회 규칙. 빅장이 나면 기물 점수로 승부를 가른다(무승부 아님)
+     *   janggitraditional: 전통 규칙. 빅장을 그대로 두면 무승부, 기물 점수 계산 없음
+     * 우리 앱은 "빅장을 피하지 않으면 무승부"이므로 traditional 을 우선 쓰고,
+     * 그 변형이 없는 빌드에서는 janggi 로 떨어진다(수 자체는 둘 다 합법). */
+    variant = / var janggitraditional(?!\w)/.test(variantLine) ? 'janggitraditional' : 'janggi';
+    engine.postMessage('setoption name UCI_Variant value ' + variant);
     engine.postMessage('setoption name Threads value ' + THREADS);
     engine.postMessage('setoption name Hash value ' + HASH_MB);
     engine.postMessage('setoption name MultiPV value ' + MULTIPV);
@@ -118,7 +130,7 @@
     ready = true;
     initDone = true;
     clearTimeout(initWatchdog);
-    send({ cmd: 'ready', engine: engineName || 'Fairy-Stockfish', multipv: MULTIPV });
+    send({ cmd: 'ready', engine: engineName || 'Fairy-Stockfish', multipv: MULTIPV, variant: variant });
   }
 
   function parseInfo(line) {
