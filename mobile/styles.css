@@ -140,17 +140,30 @@ body {
   align-items: center;
   justify-content: center;
   padding: 4px 0;
+  /* 판 크기를 '남은 세로 공간'에서 직접 계산하기 위한 크기 컨테이너 */
+  container-type: size;
 }
 
 .board {
   position: relative;
-  width: 100%;
-  max-width: min(100%, calc((100dvh - 300px) * 950 / 1050));
+  /* 세로 공간(100cqh)에 맞춘 폭과 가로 폭 중 작은 쪽 = 화면에 꽉 차는 최대 크기 */
+  width: min(100%, calc(100cqh * 950 / 1050));
+  max-width: 100%;
   max-height: 100%;
   aspect-ratio: 950 / 1050;
   border-radius: var(--radius);
   filter: drop-shadow(0 24px 28px rgba(0, 0, 0, .55));
   touch-action: manipulation;
+  /* 판 내부(배너·테두리)를 판 폭에 비례해 키우기 위한 컨테이너 */
+  container-type: inline-size;
+}
+
+/* 크기 컨테이너를 못 쓰는 예전 브라우저용 대체 계산 */
+@supports not (container-type: size) {
+  .board {
+    width: 100%;
+    max-width: min(100%, calc((100dvh - 210px) * 950 / 1050));
+  }
 }
 
 /* 나무 결 */
@@ -179,6 +192,7 @@ body {
   inset: 0;
   border-radius: var(--radius);
   border: 5px solid transparent;
+  border: max(3px, 0.62cqw) solid transparent;
   background:
     linear-gradient(168deg, rgba(92, 58, 20, .55), rgba(140, 96, 44, .28)) border-box;
   -webkit-mask:
@@ -365,6 +379,7 @@ body {
   border: 1px solid rgba(217, 178, 106, .45);
   color: var(--gold);
   font-size: 17px;
+  font-size: max(15px, 2.2cqw);
   font-weight: 800;
   letter-spacing: .12em;
   box-shadow: 0 12px 30px -12px rgba(0, 0, 0, .95);
@@ -854,7 +869,25 @@ body {
 .board.flip #marks { transform: rotate(180deg); }
 .board.flip .pc-body { transform: rotate(180deg); }
 
-/* 작은 화면 보정 */
+/* ── 큰 화면(PC 브라우저) 보정 ──────────────────
+   판이 커지면 바 · 버튼 글자가 상대적으로 작아 보이므로 조금 키운다. */
+@media (min-width: 900px) and (min-height: 560px) {
+  .app { padding-left: 14px; padding-right: 14px; }
+  .hud { min-height: 48px; padding: 7px 12px; }
+  .seal { width: 29px; height: 29px; font-size: 16px; border-radius: 8px; }
+  .hud-name { font-size: 13px; }
+  .hud-score { font-size: 16.5px; }
+  .cap-chip { font-size: 13px; }
+  .statusbar { height: 28px; }
+  .status-main { font-size: 14px; }
+  .status-sub { font-size: 12.5px; }
+  .ctrl { padding: 9px 2px 8px; border-radius: 14px; font-size: 12px; }
+  .ctrl .ico { font-size: 17px; }
+  .hint-tag { font-size: 12px; }
+  .hint-text { font-size: 12px; }
+}
+
+/* 작은 화면 보정 (PC 의 낮은 창 포함 — 판 크기를 우선) */
 @media (max-height: 720px) {
   .hud { min-height: 40px; padding: 5px 9px; }
   .hud-score { font-size: 14px; }
