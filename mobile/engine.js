@@ -9,7 +9,9 @@
   'use strict';
 
   if (typeof importScripts === 'function' && !global.Janggi) {
-    importScripts('janggi-rules.js');   // Web Worker: 규칙 엔진을 먼저 읽는다
+    // 워커 URL 의 쿼리(?v=N)를 규칙 스크립트에도 붙여 캐시된 옛 규칙을 피한다
+    var Q = (global.location && global.location.search) ? global.location.search : '';
+    importScripts('janggi-rules.js' + Q);   // Web Worker: 규칙 엔진을 먼저 읽는다
   }
 
   var R = global.Janggi;

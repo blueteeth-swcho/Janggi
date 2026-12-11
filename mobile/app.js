@@ -7,6 +7,14 @@
   var J = window.Janggi;
   var $ = function (id) { return document.getElementById(id); };
 
+  /* index.html 의 스크립트 쿼리(?v=N)를 워커 URL에도 그대로 붙여,
+     규칙·엔진 스크립트가 브라우저/PWA 캐시에 남은 옛 판으로 뜨는 일을 막는다. */
+  var VER = (function () {
+    var s = document.currentScript && document.currentScript.src;
+    var m = s && s.match(/\?v=[^&]*/);
+    return m ? m[0] : '';
+  })();
+
   var VB_W = 950, VB_H = 1050, PAD = 75, CELL = 100;
   var STORE_KEY = 'janggi.mobile.v1';
 
@@ -88,7 +96,7 @@
       if (status === 'loading' || status === 'ready') return;
       status = 'loading';
       try {
-        worker = new Worker('engine-fairy.js');
+        worker = new Worker('engine-fairy.js' + VER);
       } catch (e) {
         status = 'failed';
         drain();
@@ -1358,7 +1366,7 @@
 
   function initWorker() {
     try {
-      var w = new Worker('engine.js');
+      var w = new Worker('engine.js' + VER);
       w.onmessage = function (e) {
         var d = e.data || {};
         if (d.cmd === 'result') {

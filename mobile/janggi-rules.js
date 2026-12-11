@@ -282,13 +282,16 @@
       }
     }
 
-    // 궁/사 — 직선 1칸
+    // 궁/사 — 직선 1칸 (사·궁은 궁성 밖으로 나갈 수 없으므로 공격자도 궁성 안)
     var orth = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     for (i = 0; i < 4; i++) {
       ax = x + orth[i][0]; ay = y + orth[i][1];
       if (!onBoard(ax, ay)) continue;
       q = b[ay * COLS + ax];
-      if (q === S * KING || q === S * GUARD) return true;
+      if (q !== S * KING && q !== S * GUARD) continue;
+      var apo = palaceTop(S);
+      if (ax < 3 || ax > 5 || ay < apo || ay > apo + 2) continue;
+      return true;
     }
     // 궁/사 — 궁성 대각선 1칸
     var diag = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -321,6 +324,28 @@
           q2 = b[ny * COLS + nx];
           if (q2 !== 0) { if (q2 === S * CANNON) return true; break; }
           nx += dx; ny += dy;
+        }
+      }
+    }
+    // 차 — 궁성 대각선 (중심 ↔ 모서리, 그리고 중심을 지나 반대 모서리)
+    for (var pc = 0; pc < 2; pc++) {
+      var cps = pc === 0 ? CHO : HAN;
+      var pcy = palaceCenter(cps);
+      if (!inPalace(x, y, cps)) continue;
+      if (x === 4 && y === pcy) {
+        // 중심 ← 네 모서리의 차
+        if (b[(pcy - 1) * COLS + 3] === S * CHARIOT) return true;
+        if (b[(pcy - 1) * COLS + 5] === S * CHARIOT) return true;
+        if (b[(pcy + 1) * COLS + 3] === S * CHARIOT) return true;
+        if (b[(pcy + 1) * COLS + 5] === S * CHARIOT) return true;
+      } else if (y !== pcy && (x === 3 || x === 5)) {
+        // 모서리 ← 중심의 차, 또는 (중심이 비었을 때) 반대편 모서리의 차
+        var ccen = b[pcy * COLS + 4];
+        if (ccen === S * CHARIOT) return true;
+        if (ccen === 0) {
+          var cox = x === 3 ? 5 : 3;
+          var coy = y < pcy ? pcy + 1 : pcy - 1;
+          if (b[coy * COLS + cox] === S * CHARIOT) return true;
         }
       }
     }

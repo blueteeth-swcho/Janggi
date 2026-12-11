@@ -3,7 +3,7 @@
  * GitHub Pages 처럼 응답 헤더를 못 넣는 호스팅에서도 WASM 스레드(SharedArrayBuffer)가
  * 돌도록 COOP/COEP 를 붙여 내보낸다.
  */
-var CACHE = 'janggi-mobile-v4';
+var CACHE = 'janggi-mobile-v5';
 
 var ASSETS = [
   './',
@@ -45,9 +45,14 @@ function isolated(res) {
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
-      return c.addAll(ASSETS).catch(function () {
-        /* 일부 자산이 없어도 설치 진행 */
-      });
+      /* HTTP 캐시(옛 판)를 건너뛰고 네트워크에서 새 파일을 받아 둔다 */
+      return Promise.all(ASSETS.map(function (url) {
+        return fetch(new Request(url, { cache: 'reload' })).then(function (res) {
+          if (res && res.status === 200) return c.put(url, res);
+        }).catch(function () {
+          /* 일부 자산이 없어도 설치 진행 */
+        });
+      }));
     }).then(function () { return self.skipWaiting(); })
   );
 });
