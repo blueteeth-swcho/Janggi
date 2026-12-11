@@ -3,7 +3,7 @@
  * GitHub Pages 처럼 응답 헤더를 못 넣는 호스팅에서도 WASM 스레드(SharedArrayBuffer)가
  * 돌도록 COOP/COEP 를 붙여 내보낸다.
  */
-var CACHE = 'janggi-mobile-v7';
+var CACHE = 'janggi-mobile-v8';
 
 var ASSETS = [
   './',
